@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <title>Pumpwerk-Simulation (Web-HMI)</title>
+    <style>
+        /* --- GRUND-STYLING --- */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+        }
+
+        .hmi-container {
+            width: 800px; /* Breite des simulierten HMI-Displays */
+            height: 600px;
+            background-color: #2c3e50; /* Dunkle Hintergrundfarbe ähnlich dem SIMATIC */
+            border: 15px solid #34495e; /* Rahmen für das Gehäuse (rechter Bildteil) */
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+            padding: 10px;
+            box-sizing: border-box;
+            display: grid;
+            grid-template-rows: 50px 1fr 60px; /* Kopfzeile, Hauptbereich, Fußzeile */
+        }
+
+        /* --- KOPFZEILE & FUSSZEILE --- */
+        .header {
+            color: white;
+            font-size: 20px;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+
+        .footer {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            border-top: 2px solid #34495e;
+            padding-top: 10px;
+        }
+
+        .nav-button {
+            background-color: #4a6a89;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background-color 0.2s;
+        }
+
+        .nav-button:hover {
+            background-color: #5b83ae;
+        }
+
+        /* --- HAUPTBEREICH (VISUALISIERUNG) --- */
+        .main-content {
+            display: flex;
+            align-items: flex-end; /* Elemente unten ausrichten */
+            padding: 20px;
+            position: relative;
+        }
+
+        /* --- BEHÄLTER-STYLING --- */
+        .tank {
+            width: 200px;
+            height: 400px;
+            border: 5px solid #3498db;
+            border-radius: 5px;
+            margin-right: 50px;
+            position: relative;
+            overflow: hidden;
+            background-color: #ecf0f1;
+        }
+
+        .level-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background-color: #3498db; /* Wasserfarbe */
+            transition: height 0.5s ease; /* Animation für Füllstandsänderung */
+            pointer-events: none;
+        }
+
+        .level-indicator {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #000;
+            background-color: rgba(255, 255, 255, 0.8);
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-weight: bold;
+        }
+
+        /* --- SKALA --- */
+        .scale {
+            height: 400px;
+            width: 40px;
+            margin-right: 20px;
+            position: relative;
+            border-left: 2px solid #000;
+        }
+
+        .scale-mark {
+            position: absolute;
+            width: 100%;
+            height: 1px;
+            background-color: #000;
+            text-align: right;
+            padding-right: 5px;
+            font-size: 12px;
+            line-height: 0;
+        }
+
+        /* --- PUMPEN & BEDIENUNG --- */
+        .pump-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-left: 30px;
+        }
+
+        .pump {
+            width: 80px;
+            height: 80px;
+            background-color: #e74c3c; /* Rot: Pumpe */
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            font-weight: bold;
+            margin-bottom: 20px;
+            transition: background-color 0.3s;
+        }
+
+        .pump.running {
+            background-color: #27ae60; /* Grün wenn Pumpe läuft */
+        }
+
+        .pump-control {
+            margin-top: 5px;
+            display: flex;
+        }
+
+        .mode-button {
+            padding: 5px 10px;
+            margin: 0 5px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+
+        .mode-button.active {
+            border-color: yellow;
+        }
+
+        .mode-hand { background-color: #f39c12; color: white; }
+        .mode-remote { background-color: #3498db; color: white; }
+
+        /* --- SOLLWERT-EINGABE --- */
+        .setpoint-control {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        .setpoint-control label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        .setpoint-control input {
+            width: 80px;
+            padding: 5px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="hmi-container">
+    <div class="header">
+        Pumpwerk Süd - Übersicht
+    </div>
+
+    <div class="main-content">
+
+        <div class="scale">
+            <div class="scale-mark" style="bottom: 0px;">0,00 m</div>
+            <div class="scale-mark" style="bottom: 100px;">1,00 m</div>
+            <div class="scale-mark" style="bottom: 200px;">2,00 m</div>
+            <div class="scale-mark" style="bottom: 300px;">3,00 m</div>
+            <div class="scale-mark" style="bottom: 400px;">4,00 m</div>
+        </div>
+
+        <div class="tank" id="tank1">
+            <div class="level-bar" id="level-bar-1" style="height: 0;"></div>
+            <div class="level-indicator" id="level-indicator-1">0.00 m</div>
+        </div>
+
+        <div class="setpoint-control">
+            <h3>Sollwerte</h3>
+            <label for="setpoint-input">Sollwert (m):</label>
+            <input type="number" id="setpoint-input" value="2.50" min="0.5" max="4.0" step="0.1">
+            <p>Regelmodus: <span id="current-mode">FERN</span></p>
+        </div>
+
+        <div class="pump-section">
+            <div class="pump" id="pump1">Pumpe 1</div>
+            <div class="pump-control">
+                <button class="mode-button mode-hand" data-pump="1" data-mode="Hand">Hand</button>
+                <button class="mode-button mode-remote active" data-pump="1" data-mode="Fern">Fern</button>
+            </div>
+            
+            <div class="pump" id="pump2" style="margin-top: 40px;">Pumpe 2</div>
+            <div class="pump-control">
+                <button class="mode-button mode-hand" data-pump="2" data-mode="Hand">Hand</button>
+                <button class="mode-button mode-remote active" data-pump="2" data-mode="Fern">Fern</button>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="footer">
+        <button class="nav-button">Störungen</button>
+        <button class="nav-button">Statistik</button>
+        <button class="nav-button">Sollwerte</button>
+        <button class="nav-button">Quittieren</button>
+    </div>
+</div>
+
+<script>
+    // --- SIMULATIONS-VARIABLEN ---
+    let actualLevel = 1.5; // Aktueller Füllstand (Startwert) [m]
+    const maxLevel = 4.0; // Maximaler Füllstand [m]
+    let setpoint = 2.5; // Sollwert [m]
+    const inflowRate = 0.01; // Zulaufgeschwindigkeit [m/s]
+    const pumpRate = 0.03; // Pumpleistung pro Pumpe [m/s]
+    const hysteresis = 0.2; // Schaltdifferenz für den Regler [m]
+
+    // Zustand der Pumpen
+    const pumpState = {
+        1: { running: false, mode: 'Fern' },
+        2: { running: false, mode: 'Fern' }
+    };
+
+    // --- DOM-ELEMENTE ---
+    const levelBar = document.getElementById('level-bar-1');
+    const levelIndicator = document.getElementById('level-indicator-1');
+    const setpointInput = document.getElementById('setpoint-input');
+    const pump1Element = document.getElementById('pump1');
+    const pump2Element = document.getElementById('pump2');
+    const modeButtons = document.querySelectorAll('.mode-button');
+
+    // --- FUNKTIONEN ---
+
+    /**
+     * Führt die Logik der Pumpensteuerung aus (der "SPS-Teil").
+     */
+    function controlLogic() {
+        let pumpsRunning = 0;
+
+        // 1. Automatische Steuerung (Fern-Modus)
+        // Einfache 2-Punkt-Regelung
+        if (pumpState[1].mode === 'Fern' && pumpState[2].mode === 'Fern') {
+            // Einschaltpunkt: Istwert < Sollwert - Hysterese
+            if (actualLevel < setpoint - hysteresis && (!pumpState[1].running || !pumpState[2].running)) {
+                // Bei Unterschreitung beide Pumpen aktivieren (simuliere eine Lastaufteilung)
+                pumpState[1].running = true;
+                pumpState[2].running = true;
+            }
+            // Ausschaltpunkt: Istwert > Sollwert
+            if (actualLevel > setpoint) {
+                // Bei Überschreitung beide Pumpen deaktivieren
+                pumpState[1].running = false;
+                pumpState[2].running = false;
+            }
+        }
+        
+        // 2. Zählen der laufenden Pumpen (unabhängig vom Modus)
+        if (pumpState[1].running) pumpsRunning++;
+        if (pumpState[2].running) pumpsRunning++;
+        
+        return pumpsRunning;
+    }
+
+    /**
+     * Berechnet den neuen Füllstand für den nächsten Simulationsschritt.
+     * @param {number} pumpsRunning - Anzahl der laufenden Pumpen.
+     */
+    function simulateLevel(pumpsRunning) {
+        // Formel: Neuer Füllstand = Alter Füllstand + (Zulauf - Ablauf) * Zeit
+        const netFlow = inflowRate - (pumpsRunning * pumpRate);
+        actualLevel += netFlow;
+        
+        // Begrenze den Füllstand auf den maximalen Wert (4.0) und minimal 0
+        actualLevel = Math.max(0, Math.min(maxLevel, actualLevel));
+    }
+
+    /**
+     * Aktualisiert die Anzeige im HMI-Interface.
+     * @param {number} pumpsRunning - Anzahl der laufenden Pumpen.
+     */
+    function updateHMI(pumpsRunning) {
+        // Füllstandsanzeige (CSS-Höhe)
+        // 400px Höhe des Containers entspricht 4.0m Füllstand
+        const visualHeight = (actualLevel / maxLevel) * 400; 
+        levelBar.style.height = `${visualHeight}px`;
+
+        // Numerische Anzeige
+        levelIndicator.textContent = `${actualLevel.toFixed(2)} m`;
+
+        // Pumpen-Farben
+        pump1Element.classList.toggle('running', pumpState[1].running);
+        pump2Element.classList.toggle('running', pumpState[2].running);
+        
+        // Anzeige des aktuellen Sollwerts/Modus
+        document.getElementById('current-mode').textContent = 
+            `P1: ${pumpState[1].mode} / P2: ${pumpState[2].mode}`;
+    }
+
+    /**
+     * Der Haupt-Simulations-Loop
+     */
+    function simulationLoop() {
+        // 1. Logik ausführen und laufende Pumpen zählen
+        const runningPumps = controlLogic();
+
+        // 2. Füllstand simulieren
+        simulateLevel(runningPumps);
+
+        // 3. HMI aktualisieren
+        updateHMI(runningPumps);
+    }
+
+    // --- EVENT-LISTENER ---
+
+    // 1. Sollwert-Änderung (Eingabe aus dem Web-Browser)
+    setpointInput.addEventListener('change', () => {
+        setpoint = parseFloat(setpointInput.value);
+        // Sicherstellen, dass der Sollwert innerhalb der Grenzen bleibt
+        setpoint = Math.max(0.5, Math.min(maxLevel, setpoint)); 
+        setpointInput.value = setpoint.toFixed(2);
+    });
+
+    // 2. Hand/Fern-Umschaltung
+    modeButtons.forEach(button => {
+        button.addEventListener('click', function() {
+            const pumpId = this.dataset.pump;
+            const newMode = this.dataset.mode;
+            
+            // Alten aktiven Button deaktivieren und neuen aktivieren
+            document.querySelectorAll(`[data-pump="${pumpId}"]`).forEach(btn => {
+                btn.classList.remove('active');
+            });
+            this.classList.add('active');
+
+            // Modus im Simulationszustand ändern
+            pumpState[pumpId].mode = newMode;
+
+            // Im Hand-Modus Pumpe direkt steuern (ein/aus-Toggle)
+            if (newMode === 'Hand') {
+                pumpState[pumpId].running = !pumpState[pumpId].running;
+            } else {
+                // Im Fern-Modus läuft die Logik (controlLogic)
+                // Die laufende Funktion wird im nächsten Loop korrigiert.
+                // Für den Benutzer ist wichtig, dass die Logik nun übernimmt.
+            }
+        });
+    });
+
+    // Starte die Simulation (alle 500 Millisekunden)
+    setInterval(simulationLoop, 500);
+    
+    // Initialer Aufruf zur Anzeige des Startzustands
+    updateHMI(controlLogic());
+</script>
+
+</body>
+</html>
